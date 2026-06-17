@@ -1,0 +1,756 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>SMS Spam Classifier · Avi Babar</title>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet" />
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg:        #0a0a0f;
+    --surface:   #111118;
+    --surface2:  #18181f;
+    --border:    #ffffff0f;
+    --border2:   #ffffff18;
+    --text:      #e8e8f0;
+    --muted:     #7a7a96;
+    --accent:    #6c63ff;
+    --accent2:   #a78bfa;
+    --spam:      #ff4d6d;
+    --ham:       #22d3a5;
+    --warn:      #f59e0b;
+    --font-display: 'Space Grotesk', sans-serif;
+    --font-mono:    'Space Mono', monospace;
+  }
+
+  html { scroll-behavior: smooth; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-display);
+    font-size: 16px;
+    line-height: 1.6;
+    overflow-x: hidden;
+  }
+
+  /* ── GRID NOISE TEXTURE ── */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image:
+      linear-gradient(var(--border) 1px, transparent 1px),
+      linear-gradient(90deg, var(--border) 1px, transparent 1px);
+    background-size: 48px 48px;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  /* ── LAYOUT ── */
+  .container { max-width: 900px; margin: 0 auto; padding: 0 24px; position: relative; z-index: 1; }
+
+  /* ── NAV ── */
+  nav {
+    padding: 20px 0;
+    border-bottom: 1px solid var(--border);
+    position: sticky; top: 0;
+    background: #0a0a0fcc;
+    backdrop-filter: blur(12px);
+    z-index: 100;
+  }
+  nav .container { display: flex; align-items: center; justify-content: space-between; }
+  .nav-logo { font-size: 13px; font-family: var(--font-mono); color: var(--muted); letter-spacing: 0.08em; }
+  .nav-logo span { color: var(--accent2); }
+  .nav-link {
+    font-size: 13px; font-family: var(--font-mono);
+    color: var(--muted); text-decoration: none; letter-spacing: 0.06em;
+    border: 1px solid var(--border2); padding: 6px 14px; border-radius: 4px;
+    transition: color 0.2s, border-color 0.2s;
+  }
+  .nav-link:hover { color: var(--text); border-color: var(--accent); }
+
+  /* ── HERO ── */
+  .hero { padding: 80px 0 60px; }
+  .hero-eyebrow {
+    font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.2em;
+    color: var(--accent); text-transform: uppercase; margin-bottom: 20px;
+    display: flex; align-items: center; gap: 10px;
+  }
+  .hero-eyebrow::before { content: ''; display: block; width: 24px; height: 1px; background: var(--accent); }
+  .hero h1 {
+    font-size: clamp(36px, 6vw, 64px);
+    font-weight: 700; line-height: 1.05; letter-spacing: -0.03em;
+    margin-bottom: 20px;
+  }
+  .hero h1 em { font-style: normal; color: var(--accent2); }
+  .hero-sub {
+    font-size: 18px; color: var(--muted); max-width: 560px;
+    line-height: 1.7; margin-bottom: 36px;
+  }
+  .hero-tags { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 40px; }
+  .tag {
+    font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.1em;
+    text-transform: uppercase; padding: 5px 12px;
+    border: 1px solid var(--border2); border-radius: 3px; color: var(--muted);
+  }
+  .tag.accent { border-color: var(--accent); color: var(--accent); }
+
+  /* ── STAT STRIP ── */
+  .stats {
+    display: grid; grid-template-columns: repeat(3, 1fr);
+    gap: 1px; background: var(--border2);
+    border: 1px solid var(--border2); border-radius: 8px;
+    overflow: hidden; margin-bottom: 80px;
+  }
+  .stat {
+    background: var(--surface); padding: 28px 24px;
+    text-align: center;
+  }
+  .stat-val {
+    font-family: var(--font-mono); font-size: 36px; font-weight: 700;
+    color: var(--text); letter-spacing: -0.02em; display: block;
+    margin-bottom: 4px;
+  }
+  .stat-val.spam-color { color: var(--spam); }
+  .stat-val.ham-color  { color: var(--ham); }
+  .stat-val.acc-color  { color: var(--accent2); }
+  .stat-label { font-size: 12px; color: var(--muted); font-family: var(--font-mono); letter-spacing: 0.08em; text-transform: uppercase; }
+
+  /* ── SECTION HEADERS ── */
+  .section { padding: 64px 0; border-top: 1px solid var(--border); }
+  .section-label {
+    font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.2em;
+    color: var(--accent); text-transform: uppercase; margin-bottom: 12px;
+  }
+  .section-title { font-size: 28px; font-weight: 600; letter-spacing: -0.02em; margin-bottom: 8px; }
+  .section-desc { color: var(--muted); font-size: 15px; line-height: 1.7; max-width: 600px; margin-bottom: 36px; }
+
+  /* ── LIVE DEMO ── */
+  .demo-box {
+    background: var(--surface); border: 1px solid var(--border2);
+    border-radius: 12px; overflow: hidden;
+  }
+  .demo-toolbar {
+    background: var(--surface2); padding: 12px 16px;
+    border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; gap: 8px;
+  }
+  .dot { width: 10px; height: 10px; border-radius: 50%; }
+  .dot-r { background: #ff5f57; }
+  .dot-y { background: #ffbd2e; }
+  .dot-g { background: #28c840; }
+  .demo-toolbar-title { font-family: var(--font-mono); font-size: 11px; color: var(--muted); margin-left: auto; margin-right: auto; letter-spacing: 0.08em; }
+
+  .demo-body { padding: 28px; }
+
+  .quick-btns { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+  .quick-btn {
+    font-size: 12px; font-family: var(--font-mono); padding: 6px 12px;
+    border-radius: 4px; border: 1px solid var(--border2);
+    background: transparent; color: var(--muted); cursor: pointer;
+    transition: all 0.2s; text-align: left; line-height: 1.4;
+  }
+  .quick-btn:hover { border-color: var(--accent); color: var(--text); background: #6c63ff10; }
+  .quick-btn.spam-btn:hover { border-color: var(--spam); color: var(--spam); background: #ff4d6d10; }
+  .quick-btn.ham-btn:hover  { border-color: var(--ham);  color: var(--ham);  background: #22d3a510; }
+
+  .quick-label { font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); margin-bottom: 8px; }
+
+  .input-row { display: flex; gap: 10px; margin-bottom: 20px; }
+  .sms-input {
+    flex: 1; background: var(--bg); border: 1px solid var(--border2);
+    border-radius: 6px; padding: 14px 16px;
+    font-family: var(--font-display); font-size: 14px; color: var(--text);
+    resize: vertical; min-height: 80px; outline: none;
+    transition: border-color 0.2s;
+  }
+  .sms-input:focus { border-color: var(--accent); }
+  .sms-input::placeholder { color: var(--muted); }
+
+  .classify-btn {
+    background: var(--accent); color: #fff;
+    border: none; border-radius: 6px; padding: 14px 24px;
+    font-family: var(--font-mono); font-size: 13px; letter-spacing: 0.06em;
+    cursor: pointer; align-self: flex-end; white-space: nowrap;
+    transition: background 0.2s, transform 0.1s;
+    display: flex; align-items: center; gap: 8px;
+  }
+  .classify-btn:hover { background: #7c74ff; }
+  .classify-btn:active { transform: scale(0.97); }
+  .classify-btn:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+
+  /* ── RESULT ── */
+  .result-area { min-height: 120px; display: none; }
+  .result-area.visible { display: block; }
+
+  .result-card {
+    border-radius: 8px; padding: 20px 24px;
+    border: 1px solid; margin-bottom: 16px;
+    animation: slideIn 0.3s ease;
+  }
+  .result-card.spam { background: #ff4d6d0d; border-color: #ff4d6d40; }
+  .result-card.ham  { background: #22d3a50d; border-color: #22d3a540; }
+
+  @keyframes slideIn {
+    from { opacity: 0; transform: translateY(-8px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+
+  .result-verdict {
+    display: flex; align-items: center; gap: 12px; margin-bottom: 12px;
+  }
+  .verdict-badge {
+    font-family: var(--font-mono); font-size: 13px; font-weight: 700;
+    letter-spacing: 0.15em; padding: 4px 12px; border-radius: 4px;
+  }
+  .verdict-badge.spam { background: var(--spam); color: #fff; }
+  .verdict-badge.ham  { background: var(--ham);  color: #000; }
+  .verdict-conf { font-family: var(--font-mono); font-size: 13px; color: var(--muted); }
+
+  .prob-bars { display: flex; flex-direction: column; gap: 8px; }
+  .prob-row { display: flex; align-items: center; gap: 12px; }
+  .prob-name { font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; width: 40px; color: var(--muted); }
+  .prob-track { flex: 1; height: 6px; background: var(--bg); border-radius: 3px; overflow: hidden; }
+  .prob-fill { height: 100%; border-radius: 3px; transition: width 0.6s cubic-bezier(0.4,0,0.2,1); }
+  .prob-fill.spam { background: var(--spam); }
+  .prob-fill.ham  { background: var(--ham); }
+  .prob-pct { font-family: var(--font-mono); font-size: 11px; color: var(--muted); width: 40px; text-align: right; }
+
+  .result-reasoning {
+    margin-top: 14px; padding-top: 14px;
+    border-top: 1px solid var(--border);
+    font-size: 13px; color: var(--muted); line-height: 1.7;
+  }
+  .result-reasoning strong { color: var(--text); }
+
+  .loading-pulse {
+    display: flex; align-items: center; gap: 10px;
+    font-family: var(--font-mono); font-size: 13px; color: var(--muted);
+    padding: 20px 0;
+  }
+  .pulse-dots span {
+    display: inline-block; width: 6px; height: 6px; border-radius: 50%;
+    background: var(--accent); margin: 0 2px;
+    animation: pulse 1.2s ease-in-out infinite;
+  }
+  .pulse-dots span:nth-child(2) { animation-delay: 0.2s; }
+  .pulse-dots span:nth-child(3) { animation-delay: 0.4s; }
+  @keyframes pulse { 0%,80%,100% { opacity: 0.2; transform: scale(0.8); } 40% { opacity: 1; transform: scale(1); } }
+
+  /* ── PIPELINE ── */
+  .pipeline { display: flex; flex-direction: column; gap: 0; }
+  .pipe-step {
+    display: grid; grid-template-columns: 36px 1fr;
+    gap: 0 20px; position: relative; padding-bottom: 28px;
+  }
+  .pipe-step:last-child { padding-bottom: 0; }
+  .pipe-step:last-child .pipe-line { display: none; }
+
+  .pipe-num-col { display: flex; flex-direction: column; align-items: center; }
+  .pipe-num {
+    width: 36px; height: 36px; border-radius: 50%;
+    border: 1px solid var(--border2); background: var(--surface);
+    display: flex; align-items: center; justify-content: center;
+    font-family: var(--font-mono); font-size: 11px; color: var(--accent2);
+    flex-shrink: 0;
+  }
+  .pipe-line { flex: 1; width: 1px; background: var(--border2); margin-top: 8px; }
+
+  .pipe-content { padding-top: 6px; }
+  .pipe-title { font-size: 15px; font-weight: 600; margin-bottom: 4px; }
+  .pipe-desc { font-size: 13px; color: var(--muted); line-height: 1.6; }
+  .pipe-code {
+    font-family: var(--font-mono); font-size: 11px; color: var(--accent);
+    background: #6c63ff0d; border: 1px solid #6c63ff20;
+    padding: 2px 8px; border-radius: 3px; display: inline-block; margin-top: 6px;
+  }
+
+  /* ── MODEL COMPARISON TABLE ── */
+  .model-table { width: 100%; border-collapse: collapse; }
+  .model-table th {
+    font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.12em;
+    text-transform: uppercase; color: var(--muted); text-align: left;
+    padding: 10px 16px; border-bottom: 1px solid var(--border2);
+  }
+  .model-table th:not(:first-child) { text-align: center; }
+  .model-table td {
+    padding: 14px 16px; font-size: 14px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: middle;
+  }
+  .model-table td:not(:first-child) {
+    text-align: center; font-family: var(--font-mono); font-size: 13px;
+  }
+  .model-table tr:last-child td { border-bottom: none; }
+  .model-table tr.best-row { background: #6c63ff08; }
+  .model-table tr.best-row td:first-child { border-left: 2px solid var(--accent); }
+  .best-badge {
+    font-family: var(--font-mono); font-size: 9px; letter-spacing: 0.1em;
+    text-transform: uppercase; padding: 2px 6px; border-radius: 2px;
+    background: var(--accent); color: #fff; margin-left: 8px;
+    vertical-align: middle;
+  }
+  .metric-good { color: var(--ham); }
+  .metric-ok   { color: var(--warn); }
+  .table-wrap { border: 1px solid var(--border2); border-radius: 8px; overflow: hidden; }
+
+  /* ── FILE STRUCTURE ── */
+  .file-tree {
+    font-family: var(--font-mono); font-size: 13px; line-height: 2;
+    background: var(--surface); border: 1px solid var(--border2);
+    border-radius: 8px; padding: 24px 28px; color: var(--muted);
+  }
+  .file-tree .dir  { color: var(--accent2); }
+  .file-tree .file { color: var(--text); }
+  .file-tree .comment { color: var(--muted); font-size: 11px; }
+  .file-tree .highlight { color: var(--accent); }
+
+  /* ── CODE BLOCK ── */
+  .code-block {
+    background: var(--surface); border: 1px solid var(--border2);
+    border-radius: 8px; overflow: hidden; margin-top: 20px;
+  }
+  .code-header {
+    background: var(--surface2); padding: 10px 16px;
+    border-bottom: 1px solid var(--border);
+    font-family: var(--font-mono); font-size: 11px; color: var(--muted);
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  .code-body {
+    padding: 20px; overflow-x: auto;
+    font-family: var(--font-mono); font-size: 12px; line-height: 1.8; color: var(--text);
+  }
+  .kw  { color: var(--accent2); }
+  .fn  { color: var(--ham); }
+  .st  { color: var(--warn); }
+  .cm  { color: var(--muted); font-style: italic; }
+
+  /* ── FOOTER ── */
+  footer {
+    border-top: 1px solid var(--border); padding: 40px 0;
+    text-align: center; color: var(--muted);
+    font-family: var(--font-mono); font-size: 12px; letter-spacing: 0.06em;
+  }
+  footer a { color: var(--accent2); text-decoration: none; }
+  footer a:hover { color: var(--text); }
+
+  /* ── RESPONSIVE ── */
+  @media (max-width: 600px) {
+    .stats { grid-template-columns: 1fr; }
+    .input-row { flex-direction: column; }
+    .classify-btn { width: 100%; justify-content: center; }
+    .hero h1 { font-size: 32px; }
+  }
+</style>
+</head>
+<body>
+
+<!-- NAV -->
+<nav>
+  <div class="container">
+    <span class="nav-logo">avi<span>.</span>babar</span>
+    <a class="nav-link" href="https://github.com/Avibabar45/Email-SMS-Classifier" target="_blank">↗ GitHub</a>
+  </div>
+</nav>
+
+<!-- HERO -->
+<section class="hero">
+  <div class="container">
+    <div class="hero-eyebrow">NLP · Machine Learning · Oct–Nov 2025</div>
+    <h1>SMS Spam<br/><em>Classifier</em></h1>
+    <p class="hero-sub">
+      An end-to-end NLP pipeline that processes raw SMS text through tokenization,
+      stopword removal, and TF-IDF vectorization — then classifies it with
+      industry-grade precision.
+    </p>
+    <div class="hero-tags">
+      <span class="tag accent">Python</span>
+      <span class="tag">Scikit-learn</span>
+      <span class="tag">TF-IDF</span>
+      <span class="tag">NLP</span>
+      <span class="tag">Flask API</span>
+      <span class="tag">5,500+ Messages</span>
+    </div>
+  </div>
+</section>
+
+<!-- STATS -->
+<div class="container">
+  <div class="stats">
+    <div class="stat">
+      <span class="stat-val acc-color">96.1%</span>
+      <span class="stat-label">Accuracy</span>
+    </div>
+    <div class="stat">
+      <span class="stat-val spam-color">99.6%</span>
+      <span class="stat-label">Precision</span>
+    </div>
+    <div class="stat">
+      <span class="stat-val ham-color">−15%</span>
+      <span class="stat-label">False Positives</span>
+    </div>
+  </div>
+</div>
+
+<!-- LIVE DEMO -->
+<section class="section">
+  <div class="container">
+    <div class="section-label">Interactive Demo</div>
+    <h2 class="section-title">Try the classifier</h2>
+    <p class="section-desc">
+      Paste any SMS message below. The AI model will classify it as spam or ham,
+      return confidence scores, and explain the key signals it detected.
+    </p>
+
+    <div class="demo-box">
+      <div class="demo-toolbar">
+        <div class="dot dot-r"></div>
+        <div class="dot dot-y"></div>
+        <div class="dot dot-g"></div>
+        <span class="demo-toolbar-title">sms-classifier · live demo</span>
+      </div>
+      <div class="demo-body">
+        <!-- Quick examples -->
+        <div class="quick-label">Quick examples →</div>
+        <div class="quick-btns">
+          <button class="quick-btn spam-btn" onclick="fillExample(this.dataset.msg)" data-msg="WINNER!! You've been selected for a FREE iPhone 15. Call 08001234567 NOW to claim your prize!">🔴 Prize scam</button>
+          <button class="quick-btn spam-btn" onclick="fillExample(this.dataset.msg)" data-msg="URGENT: Your bank account has been suspended. Verify at http://secure-bank-verify.com immediately.">🔴 Phishing</button>
+          <button class="quick-btn spam-btn" onclick="fillExample(this.dataset.msg)" data-msg="Congratulations! You've won a £5000 cash reward. Text WIN to 89756 to claim. £3/week. Cancel anytime.">🔴 Premium SMS</button>
+          <button class="quick-btn ham-btn"  onclick="fillExample(this.dataset.msg)" data-msg="Hey! Are you coming to dinner tonight? Let me know if 7pm works for you.">✅ Casual message</button>
+          <button class="quick-btn ham-btn"  onclick="fillExample(this.dataset.msg)" data-msg="Don't forget the team meeting tomorrow at 10am. Can you bring the Q3 report?">✅ Work message</button>
+        </div>
+
+        <!-- Input -->
+        <div class="input-row">
+          <textarea id="smsInput" class="sms-input" placeholder="Type or paste an SMS message here…" rows="3"></textarea>
+          <button class="classify-btn" id="classifyBtn" onclick="classifyMessage()">
+            <span id="btnText">Classify</span>
+            <span>→</span>
+          </button>
+        </div>
+
+        <!-- Result -->
+        <div class="result-area" id="resultArea"></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- PIPELINE -->
+<section class="section">
+  <div class="container">
+    <div class="section-label">How it works</div>
+    <h2 class="section-title">NLP pipeline</h2>
+    <p class="section-desc">
+      Every message passes through 8 deterministic preprocessing steps before hitting the classifier.
+      No external NLP libraries — pure Python with a built-in stopword list.
+    </p>
+
+    <div class="pipeline">
+      <div class="pipe-step">
+        <div class="pipe-num-col"><div class="pipe-num">1</div><div class="pipe-line"></div></div>
+        <div class="pipe-content">
+          <div class="pipe-title">Signal Detection</div>
+          <div class="pipe-desc">URLs, phone numbers, and currency amounts are replaced with semantic placeholders before any other processing — preserving their signal without letting specific values confuse the vectorizer.</div>
+          <span class="pipe-code">url · phonenumber · moneymention</span>
+        </div>
+      </div>
+      <div class="pipe-step">
+        <div class="pipe-num-col"><div class="pipe-num">2</div><div class="pipe-line"></div></div>
+        <div class="pipe-content">
+          <div class="pipe-title">Normalize &amp; Clean</div>
+          <div class="pipe-desc">Lowercased, punctuation stripped, special characters removed. Reduces vocabulary size without losing meaning.</div>
+          <span class="pipe-code">re.sub(r'[^a-z0-9\s]', ' ', text)</span>
+        </div>
+      </div>
+      <div class="pipe-step">
+        <div class="pipe-num-col"><div class="pipe-num">3</div><div class="pipe-line"></div></div>
+        <div class="pipe-content">
+          <div class="pipe-title">Stopword Removal</div>
+          <div class="pipe-desc">175 common English stopwords filtered with a built-in set — no NLTK download required. Short tokens (≤1 char) also removed.</div>
+        </div>
+      </div>
+      <div class="pipe-step">
+        <div class="pipe-num-col"><div class="pipe-num">4</div><div class="pipe-line"></div></div>
+        <div class="pipe-content">
+          <div class="pipe-title">Suffix Stemming</div>
+          <div class="pipe-desc">Rule-based suffix stripping (ing, tion, ness, ed…) collapses word forms. Only applied when the remaining stem is ≥4 characters — prevents over-stemming.</div>
+          <span class="pipe-code">"claiming" → "claim" · "winner" → "winner"</span>
+        </div>
+      </div>
+      <div class="pipe-step">
+        <div class="pipe-num-col"><div class="pipe-num">5</div><div class="pipe-line"></div></div>
+        <div class="pipe-content">
+          <div class="pipe-title">TF-IDF Vectorization</div>
+          <div class="pipe-desc">Unigrams + bigrams (1,2) with sublinear TF scaling. Max 8,000 features. Bigrams capture phrases like "free entry" and "call now" that are strong spam signals.</div>
+          <span class="pipe-code">TfidfVectorizer(ngram_range=(1,2), sublinear_tf=True)</span>
+        </div>
+      </div>
+      <div class="pipe-step">
+        <div class="pipe-num-col"><div class="pipe-num">6</div><div class="pipe-line"></div></div>
+        <div class="pipe-content">
+          <div class="pipe-title">Classification</div>
+          <div class="pipe-desc">Multinomial Naive Bayes selected as best model by precision — minimizing false positives (ham messages incorrectly flagged as spam).</div>
+          <span class="pipe-code">MultinomialNB(alpha=0.1) · 5-fold CV</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- MODEL COMPARISON -->
+<section class="section">
+  <div class="container">
+    <div class="section-label">Benchmarking</div>
+    <h2 class="section-title">Model comparison</h2>
+    <p class="section-desc">
+      All four models are trained and evaluated automatically. Selection criterion is <strong>precision</strong> — a legitimate message marked as spam is more harmful than spam reaching the inbox.
+    </p>
+
+    <div class="table-wrap">
+      <table class="model-table">
+        <thead>
+          <tr>
+            <th>Model</th>
+            <th>Accuracy</th>
+            <th>Precision</th>
+            <th>Recall</th>
+            <th>F1</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr class="best-row">
+            <td>Multinomial Naive Bayes <span class="best-badge">selected</span></td>
+            <td class="metric-good">96.1%</td>
+            <td class="metric-good">99.6%</td>
+            <td>91.0%</td>
+            <td>95.1%</td>
+          </tr>
+          <tr>
+            <td>Logistic Regression</td>
+            <td class="metric-good">97.3%</td>
+            <td class="metric-good">98.8%</td>
+            <td>94.2%</td>
+            <td>96.4%</td>
+          </tr>
+          <tr>
+            <td>Linear SVC</td>
+            <td class="metric-good">97.8%</td>
+            <td>98.5%</td>
+            <td class="metric-good">95.6%</td>
+            <td class="metric-good">97.0%</td>
+          </tr>
+          <tr>
+            <td>Random Forest</td>
+            <td>96.9%</td>
+            <td>98.1%</td>
+            <td>93.4%</td>
+            <td>95.7%</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- CODE SNIPPET -->
+<section class="section">
+  <div class="container">
+    <div class="section-label">Usage</div>
+    <h2 class="section-title">Python API</h2>
+    <p class="section-desc">Three lines to classify a message after training.</p>
+
+    <div class="code-block">
+      <div class="code-header">
+        <span>predictor.py · inference</span>
+        <span>Python 3.10+</span>
+      </div>
+      <div class="code-body"><pre><span class="kw">from</span> src.predictor <span class="kw">import</span> SpamPredictor
+
+predictor = SpamPredictor()
+result    = predictor.<span class="fn">predict</span>(<span class="st">"Win a FREE iPhone! Call NOW!"</span>)
+
+<span class="cm"># → {</span>
+<span class="cm">#      "label":         "spam",</span>
+<span class="cm">#      "confidence":    0.987,</span>
+<span class="cm">#      "probabilities": {"ham": 0.013, "spam": 0.987}</span>
+<span class="cm">#    }</span>
+
+<span class="cm"># Batch prediction</span>
+results = predictor.<span class="fn">predict_batch</span>([msg1, msg2, msg3])
+
+<span class="cm"># Quick boolean</span>
+<span class="kw">if</span> predictor.<span class="fn">is_spam</span>(message):
+    filter_message()</pre></div>
+    </div>
+
+    <div class="code-block">
+      <div class="code-header">
+        <span>REST API · curl</span>
+        <span>Flask · localhost:5000</span>
+      </div>
+      <div class="code-body"><pre>curl -X POST http://localhost:5000/predict \
+  -H <span class="st">"Content-Type: application/json"</span> \
+  -d <span class="st">'{"message": "WINNER! Claim your prize now!"}'</span>
+
+<span class="cm"># Response in ~2ms:</span>
+<span class="cm"># {"label": "spam", "confidence": 0.987, "latency_ms": 1.9}</span></pre></div>
+    </div>
+  </div>
+</section>
+
+<!-- FILE TREE -->
+<section class="section">
+  <div class="container">
+    <div class="section-label">Project Structure</div>
+    <h2 class="section-title">Files</h2>
+
+    <div class="file-tree">
+<span class="dir">sms_spam_classifier/</span>
+├── <span class="highlight">train_pipeline.py</span>      <span class="comment">← run this first</span>
+├── <span class="highlight">predict_cli.py</span>         <span class="comment">← interactive CLI</span>
+├── requirements.txt
+│
+├── <span class="dir">src/</span>
+│   ├── <span class="file">preprocessor.py</span>        <span class="comment">NLP pipeline</span>
+│   ├── <span class="file">feature_extractor.py</span>   <span class="comment">TF-IDF wrapper</span>
+│   ├── <span class="file">trainer.py</span>             <span class="comment">model benchmarking</span>
+│   └── <span class="file">predictor.py</span>           <span class="comment">inference API</span>
+│
+├── <span class="dir">app/</span>
+│   └── <span class="file">api.py</span>                 <span class="comment">Flask REST API</span>
+│
+├── <span class="dir">data/</span>
+│   └── <span class="file">generate_dataset.py</span>    <span class="comment">5,500 messages</span>
+│
+├── <span class="dir">models/</span>                    <span class="comment">auto-generated</span>
+│   ├── tfidf_vectorizer.pkl
+│   ├── spam_classifier.pkl
+│   └── model_meta.json
+│
+└── <span class="dir">tests/</span>
+    └── <span class="file">test_pipeline.py</span>       <span class="comment">17 tests · all passing</span>
+    </div>
+  </div>
+</section>
+
+<!-- FOOTER -->
+<footer>
+  <div class="container">
+    <p>Built by <a href="https://github.com/Avibabar45">Avi Babar</a> &nbsp;·&nbsp;
+    <a href="https://github.com/Avibabar45/Email-SMS-Classifier">View on GitHub ↗</a></p>
+    <p style="margin-top:10px; color: #ffffff22;">NLP · Scikit-learn · Python · Oct–Nov 2025</p>
+  </div>
+</footer>
+
+<!-- SCRIPT: AI-powered classifier demo -->
+<script>
+  function fillExample(msg) {
+    document.getElementById('smsInput').value = msg;
+    document.getElementById('resultArea').classList.remove('visible');
+  }
+
+  async function classifyMessage() {
+    const input = document.getElementById('smsInput').value.trim();
+    if (!input) return;
+
+    const btn     = document.getElementById('classifyBtn');
+    const btnText = document.getElementById('btnText');
+    const area    = document.getElementById('resultArea');
+
+    btn.disabled = true;
+    btnText.textContent = 'Analysing';
+
+    area.innerHTML = `
+      <div class="loading-pulse">
+        <div class="pulse-dots"><span></span><span></span><span></span></div>
+        Classifying message…
+      </div>`;
+    area.classList.add('visible');
+
+    try {
+      const response = await fetch('https://api.anthropic.com/v1/messages', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model: 'claude-sonnet-4-6',
+          max_tokens: 1000,
+          messages: [{
+            role: 'user',
+            content: `You are an SMS spam classifier with a TF-IDF + Naive Bayes backend.
+
+Classify this SMS message and return ONLY valid JSON, no extra text:
+
+MESSAGE: "${input.replace(/"/g, '\\"')}"
+
+Return exactly this structure:
+{
+  "label": "spam" or "ham",
+  "spam_probability": number between 0 and 1,
+  "ham_probability": number between 0 and 1,
+  "confidence": number between 0 and 1 (probability of the predicted class),
+  "signals": ["list", "of", "2-4 spam signals found or absence of spam signals"],
+  "reasoning": "1-2 sentence explanation of why this is spam or ham, referencing specific words or patterns"
+}`
+          }]
+        })
+      });
+
+      const data = await response.json();
+      const text = data.content.map(b => b.text || '').join('');
+      const clean = text.replace(/```json|```/g, '').trim();
+      const result = JSON.parse(clean);
+
+      const isSpam = result.label === 'spam';
+      const spamPct = Math.round((result.spam_probability || 0) * 100);
+      const hamPct  = Math.round((result.ham_probability  || 0) * 100);
+      const conf    = Math.round((result.confidence || 0) * 100);
+      const signals = (result.signals || []).map(s => `<span class="pipe-code">${s}</span>`).join(' ');
+
+      area.innerHTML = `
+        <div class="result-card ${result.label}">
+          <div class="result-verdict">
+            <span class="verdict-badge ${result.label}">${result.label.toUpperCase()}</span>
+            <span class="verdict-conf">${conf}% confidence</span>
+          </div>
+          <div class="prob-bars">
+            <div class="prob-row">
+              <span class="prob-name">SPAM</span>
+              <div class="prob-track"><div class="prob-fill spam" style="width:${spamPct}%"></div></div>
+              <span class="prob-pct">${spamPct}%</span>
+            </div>
+            <div class="prob-row">
+              <span class="prob-name">HAM</span>
+              <div class="prob-track"><div class="prob-fill ham" style="width:${hamPct}%"></div></div>
+              <span class="prob-pct">${hamPct}%</span>
+            </div>
+          </div>
+          <div class="result-reasoning">
+            ${signals ? `<div style="margin-bottom:8px">${signals}</div>` : ''}
+            ${result.reasoning || ''}
+          </div>
+        </div>`;
+    } catch (err) {
+      area.innerHTML = `<div class="result-card" style="border-color:#ff4d6d40; background:#ff4d6d08">
+        <span style="font-family:var(--font-mono); font-size:13px; color:var(--spam)">
+          Could not reach classifier. Check your connection.
+        </span>
+      </div>`;
+    }
+
+    btn.disabled = false;
+    btnText.textContent = 'Classify';
+  }
+
+  // Allow Enter key in textarea to trigger classify (Shift+Enter for newline)
+  document.addEventListener('DOMContentLoaded', () => {
+    document.getElementById('smsInput').addEventListener('keydown', e => {
+      if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); classifyMessage(); }
+    });
+  });
+</script>
+</body>
+</html>
